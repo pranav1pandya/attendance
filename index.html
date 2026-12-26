@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Attendance Register</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1d3557">
+<style>
+:root{--ink:#1d3557;--bg:#f6f9fc;--line:#c9d6e3;--red:#b3261e;--green:#1b6e3c}
+*{box-sizing:border-box}body{margin:0;font:17px system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--ink);color:#fff;padding:14px 16px;border-bottom:4px solid var(--red);display:flex;justify-content:space-between}
+header a{color:#fff}main{padding:16px;max-width:600px;margin:auto}
+button,input,select{font:inherit;min-height:48px;border-radius:6px;border:1px solid var(--ink);padding:8px 12px}
+input,select{width:100%;margin:4px 0 12px;background:#fff;color:var(--ink)}
+button{background:#fff;color:var(--ink);margin:4px 4px 4px 0}.go{background:var(--ink);color:#fff;width:100%}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:6px 0}
+.P{background:var(--green);color:#fff}.A{background:var(--red);color:#fff}
+table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid var(--line);padding:8px;text-align:left}
+@media print{header,button,select,.no{display:none}}
+</style></head><body>
+<header><b>Attendance Register</b><a href="#" onclick="go('home');return false">Home</a></header><main id="m"></main>
+<script>
+let S={classes:[],sessions:[],lastBackup:''},db,view=['home'],T=null;
+const $=id=>document.getElementById(id),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const today=()=>new Date().toLocaleDateString('en-CA');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const cls=id=>S.classes.find(c=>c.id===id),subName=(c,id)=>(c.subjects.find(s=>s.id===id)||{}).name||'';
+const btn=(t,f,k='')=>`<button class="${k}" onclick="${f}">${t}</button>`;
+const opts=(a,sel)=>a.map(([v,t])=>`<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(t)}</option>`).join('');
+function save(){return new Promise((ok,no)=>{const t=db.transaction('s','readwrite');t.objectStore('s').put(S,'data');t.oncomplete=ok;t.onabort=t.onerror=()=>{alert('Not saved. Check phone storage.');no()}})}
+function file(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)}
+async function backup(){S.lastBackup=today();await save();file(`attendance-backup-${today()}.json`,JSON.stringify(S),'application/json')}
+function go(...v){if(T&&T.dirty&&!confirm('Leave without saving?'))return;T=null;view=v;history.pushState(v,'');draw()}
+onpopstate=e=>{if(T&&T.dirty&&!confirm('Leave without saving?')){history.pushState(view,'');return}T=null;view=e.state||['home'];draw()};
+onbeforeunload=e=>{if(T&&T.dirty)e.preventDefault()};
+
+const V={
+home(){return `<p>Classes: ${S.classes.length}. Lectures today: ${S.sessions.filter(s=>s.date===today()).length}.<br>Last backup: ${esc(S.lastBackup||'never')}</p>
+${S.classes.map(c=>btn(esc(c.name),`go('cls','${c.id}')`,'go')).join('')}
+<h3>New class</h3><label>Program<input id="p" value="BCA"></label><label>Level<select id="l">${opts([['FY','FY'],['SY','SY'],['TY','TY']])}</select></label>
+<label>Year<input id="y" inputmode="numeric" value="${new Date().getFullYear()}"></label><label>Enrollment from<input id="f" inputmode="numeric" maxlength="4"></label><label>Enrollment to<input id="t" inputmode="numeric" maxlength="4"></label>
+${btn('Create class','addClass()','go')}<h3>Backup</h3>${btn('Back up now','backup().then(draw)')}<label>Restore from file<input type="file" accept=".json" onchange="restore(this.files[0])"></label>`},
+cls(id){const c=cls(id);return `<h2>${esc(c.name)}</h2>${btn('Take attendance',`go('take','${id}')`,'go')}${btn('Add past attendance',`go('take','${id}')`,'go')}
+${btn('History',`go('hist','${id}')`)}${btn('Reports',`go('rep','${id}','')`)}
+<h3>Subjects</h3>${c.subjects.map(s=>`<div class="row">${esc(s.name)}</div>`).join('')}<input id="sn" placeholder="Subject name">${btn('Add subject',`addSub('${id}')`)}
+<h3>Students (${c.students.length})</h3><input id="r" inputmode="numeric" maxlength="4" placeholder="Enrollment number">${btn('Add student',`addStu('${id}')`)}
+${c.students.map(r=>`<div class="row">${r}${btn('Remove',`delStu('${id}','${r}')`)}</div>`).join('')}`},
+take(id){const c=cls(id);if(!c.subjects.length||!c.students.length)return '<p>Add at least one subject and one student first.</p>'+btn('Back to class',`go('cls','${id}')`);
+return `<h2>${esc(c.name)}</h2><label>Subject<select id="sub">${opts(c.subjects.map(s=>[s.id,s.name]))}</select></label><label>Date<input type="date" id="d" value="${today()}" max="${today()}"></label><label>Lecture number<input type="number" id="n" min="1" value="1"></label>${btn('Open register',`openReg('${id}')`,'go')}`},
+reg(){const c=cls(T.cid),v=Object.values(T.marks),p=v.filter(x=>x==='P').length,a=v.filter(x=>x==='A').length;
+return `<h3>${esc(c.name)}, ${esc(subName(c,T.sub))}<br>${T.date}, lecture ${T.no}</h3><p>Present ${p}, absent ${a}, unmarked ${c.students.length-p-a}</p>${btn('Mark all present','all()')}
+${c.students.map(r=>`<div class="row"><b>${r}</b><span>${btn('Present',`mark('${r}','P')`,T.marks[r]==='P'?'P':'')}${btn('Absent',`mark('${r}','A')`,T.marks[r]==='A'?'A':'')}</span></div>`).join('')}${btn('Save','saveReg()','go')}`},
+hist(id){const c=cls(id),a=S.sessions.filter(s=>s.cid===id).sort((x,y)=>y.date.localeCompare(x.date)||y.no-x.no);
+return `<h2>History</h2>${a.map(s=>{const n=c.students.filter(r=>s.marks[r]==='P').length;return `<div class="row"><span>${s.date}, L${s.no}, ${esc(subName(c,s.sub))}<br>Present ${n}/${c.students.length}${s.addedLater?' (added later)':''}</span>${btn('Edit',`edit('${s.id}')`)}</div>`}).join('')||'<p>No lectures saved yet.</p>'}`},
+rep(id,sub){const c=cls(id);return `<h2>${esc(c.name)} report</h2><select onchange="view=['rep','${id}',this.value];draw()">${opts([['','All subjects'],...c.subjects.map(s=>[s.id,s.name])],sub)}</select>
+<p>${esc(sub?subName(c,sub):'All subjects')}, generated ${today()}</p><table><tr><th>Student</th><th>Total</th><th>Absent</th><th>%</th></tr>${rows(c,sub).map(x=>`<tr><td>${x.join('</td><td>')}</td></tr>`).join('')}</table>
+${btn('Export CSV',`csv('${id}','${sub}')`)}${btn('Save as PDF','print()')}`}};
+function draw(){$('m').innerHTML=V[view[0]](...view.slice(1))}
+function rows(c,sub){const a=S.sessions.filter(s=>s.cid===c.id&&(!sub||s.sub===sub)&&s.date<=today()),n=a.length;
+return c.students.map(r=>{const ab=a.filter(s=>s.marks[r]!=='P').length;return [r,n,ab,n?((n-ab)/n*100).toFixed(1):'N/A']})}
+function csv(id,sub){const c=cls(id);file(`report-${today()}.csv`,'Enrollment,Total,Absent,Percent\n'+rows(c,sub).map(x=>`="${x[0]}",${x.slice(1)}`).join('\n'),'text/csv')}
+
+async function addClass(){const p=$('p').value.trim(),y=$('y').value,f=$('f').value,t=$('t').value;
+if(!p||!/^\d{4}$/.test(y)||!/^\d{4}$/.test(f)||!/^\d{4}$/.test(t)||+t<+f)return alert('Enter program, 4-digit year and a valid 4-digit range.');
+if(t-f>=1000)return alert('Maximum 1000 students.');
+const name=`${$('l').value} ${p} ${y}`,st=[];for(let i=+f;i<=+t;i++)st.push(String(i).padStart(4,'0'));
+if(S.classes.some(c=>c.name.toLowerCase()===name.toLowerCase()))return alert('This class already exists.');
+const dup=st.filter(r=>S.classes.some(c=>c.students.includes(r)));if(dup.length)return alert('Already used: '+dup.slice(0,10).join(', ')+'. Nothing created.');
+if(!confirm(`Create ${name} with ${st.length} students?`))return;const c={id:uid(),name,students:st,subjects:[]};S.classes.push(c);await save();go('cls',c.id)}
+async function addSub(id){const c=cls(id),n=$('sn').value.trim();if(!n||c.subjects.some(s=>s.name.toLowerCase()===n.toLowerCase()))return alert('Enter a new subject name.');c.subjects.push({id:uid(),name:n});await save();draw()}
+async function addStu(id){const c=cls(id),r=$('r').value;if(!/^\d{4}$/.test(r)||c.students.includes(r))return alert('Enter a 4-digit number not already in this class.');
+const o=S.classes.find(x=>x.students.includes(r));if(o&&!confirm(`${r} is in ${o.name}. Add this same student here too?`))return;c.students.push(r);c.students.sort();await save();draw()}
+async function delStu(id,r){if(!confirm(`Remove ${r} from this class?`))return;const c=cls(id);c.students=c.students.filter(x=>x!==r);await save();draw()}
+function openReg(cid){const sub=$('sub').value,date=$('d').value,no=+$('n').value;if(!date||date>today()||!(no>=1))return alert('Check date and lecture number.');
+const s=S.sessions.find(s=>s.cid===cid&&s.sub===sub&&s.date===date&&s.no===no);if(s)return edit(s.id);
+T={id:uid(),cid,sub,date,no,marks:{},addedLater:date<today()?today():'',audit:[]};view=['reg'];history.pushState(view,'');draw()}
+function edit(id){const s=S.sessions.find(x=>x.id===id);T=JSON.parse(JSON.stringify(s));cls(T.cid).students.forEach(r=>T.marks[r]||(T.marks[r]='A'));view=['reg'];history.pushState(view,'');draw()}
+function mark(r,v){T.marks[r]=v;T.dirty=true;draw()}
+function all(){cls(T.cid).students.forEach(r=>T.marks[r]='P');T.dirty=true;draw()}
+async function saveReg(){const c=cls(T.cid);if(c.students.some(r=>!T.marks[r]))return alert('Mark every student first.');
+const i=S.sessions.findIndex(s=>s.id===T.id),old=S.sessions[i];delete T.dirty;
+if(old){c.students.forEach(r=>{const was=old.marks[r]||'A';if(was!==T.marks[r])T.audit.push({r,from:was,to:T.marks[r],at:new Date().toISOString()})});S.sessions[i]=T}else S.sessions.push(T);
+await save();const id=T.cid;T=null;if(S.lastBackup!==today())await backup();alert('Attendance saved.');go('cls',id)}
+async function restore(f){try{const d=JSON.parse(await f.text()),ok=x=>/^[a-z0-9]+$/.test(x);
+if(!d.classes.every(c=>ok(c.id)&&typeof c.name==='string'&&c.students.every(r=>/^\d{4}$/.test(r))&&c.subjects.every(s=>ok(s.id)))||!d.sessions.every(s=>ok(s.id)&&ok(s.cid)&&ok(s.sub)&&/^\d{4}-\d\d-\d\d$/.test(s.date)&&Number.isInteger(s.no)&&s.marks&&Array.isArray(s.audit)))throw 0;
+if(!confirm(`Replace all data with this backup? ${d.classes.length} classes, ${d.sessions.length} lectures.`))return;S=d;await save();draw()}catch(e){alert('Invalid backup file. Nothing changed.')}}
+
+const q=indexedDB.open('attendance',1);q.onupgradeneeded=()=>q.result.createObjectStore('s');
+q.onsuccess=()=>{db=q.result;const g=db.transaction('s').objectStore('s').get('data');g.onsuccess=()=>{S=g.result||S;history.replaceState(view,'');draw()}};
+q.onerror=()=>$('m').textContent='Storage is not available. Do not use private browsing.';
+navigator.storage?.persist?.();navigator.serviceWorker?.register('sw.js');
+</script></body></html>
