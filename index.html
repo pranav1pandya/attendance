@@ -102,7 +102,7 @@ function edit(id){if(!leave())return;const s=copy(S.sessions.find(x=>x.id===id))
 function mark(r,v){T.marks[r]=v;T.dirty=true;draw()}
 function markAll(){cls(T.cid).students.forEach(r=>T.marks[r]='P');T.dirty=true;draw()}
 async function saveReg(){const c=cls(T.cid);if(c.students.some(r=>!T.marks[r]))return alert('Mark every student first.');
-const ok=await allowed(),i=S.sessions.findIndex(s=>s.id===T.id),old=S.sessions[i];delete T.dirty;
+const i=S.sessions
 if(old){c.students.forEach(r=>{const was=old.marks[r]||'A';if(was!==T.marks[r])T.audit.push({r,from:was,to:T.marks[r],at:new Date().toISOString()})});S.sessions[i]=T}else S.sessions.push(T);
 await save();const done=await writeBackup(ok),editing=view[0]==='edit';T=null;
 alert(done?'Attendance saved and backed up.':'Attendance saved, but NOT backed up. Open Backup and restore.');editing?history.back():go('home')}
