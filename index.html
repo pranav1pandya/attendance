@@ -101,7 +101,7 @@ async function delStu(id,r){if(!confirm(`Remove ${r} from this class?`))return;c
 function edit(id){if(!leave())return;const s=copy(S.sessions.find(x=>x.id===id));view=['edit'];history.pushState(view,'');T=s;draw();scrollTo(0,0)}
 function mark(r,v){T.marks[r]=v;T.dirty=true;draw()}
 function markAll(){cls(T.cid).students.forEach(r=>T.marks[r]='P');T.dirty=true;draw()}
-async function saveReg(){const c=cls(T.cid);if(c.students.some(r=>!T.marks[r]))return alert('Mark every student first.');
+async function saveReg(){const c=cls(T.cid),ok=await allowed(),left=c.students.filter(r=>!T.marks[r]);if(left.length&&!confirm(left.length+' unmarked students will be marked Absent. Save?'))return;left.forEach(r=>T.marks[r]='A');
 const i=S.sessions
 if(old){c.students.forEach(r=>{const was=old.marks[r]||'A';if(was!==T.marks[r])T.audit.push({r,from:was,to:T.marks[r],at:new Date().toISOString()})});S.sessions[i]=T}else S.sessions.push(T);
 await save();const done=await writeBackup(ok),editing=view[0]==='edit';T=null;
