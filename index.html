@@ -15,9 +15,10 @@ input,select{width:100%;min-width:0}.gold{background:#ffc83d;border:0;border-rad
 .ring{width:128px;height:128px;border-radius:50%;display:flex;align-items:center;justify-content:center}.ring b{width:100px;height:100px;border-radius:50%;background:#17153b;display:flex;align-items:center;justify-content:center;font-size:30px}
 #shade{position:fixed;inset:0;background:#0a142388;display:none}nav{position:fixed;top:0;bottom:0;left:0;width:290px;background:#fff;transform:translateX(-100%);transition:transform .2s;visibility:hidden}
 .open nav{transform:none;visibility:visible}.open #shade{display:block}nav button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #c9d6e3;border-radius:0;min-height:56px}
-@media print{header,nav,button,input,select{display:none}}
+#toast{display:none;position:fixed;left:12px;right:12px;bottom:16px;background:#17153b;color:#fff;border:2px solid #ffc83d;border-radius:14px;padding:14px 16px;font-weight:700}
+@media print{#toast,header,nav,button,input,select{display:none}}
 </style></head><body>
-<header id="h"></header><main id="m"></main><div id="shade" onclick="menu(0)"></div><nav id="nav"></nav>
+<header id="h"></header><main id="m"></main><div id="shade" onclick="menu(0)"></div><nav id="nav"></nav><div id="toast" role="status"></div>
 <script>
 let S={classes:[],sessions:[],lastBackup:''},db,H,view=['home'],T=null,sel={};
 const $=id=>document.getElementById(id),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -80,7 +81,7 @@ ${btn(H?'Change backup file':'Choose backup file','chooseFile()','gold')}${btn('
 
 function draw(){const [t,extra,body]=V[view[0]](...view.slice(1)),back=view[0]==='cls'||view[0]==='edit';
 $('h').innerHTML=`<div class="bar"><button aria-label="${back?'Back':'Open menu'}" onclick="${back?'history.back()':'menu(1)'}">${back?'←':'≡'}</button><h1>${t}</h1></div>${extra}`;$('m').innerHTML=body}
-$('nav').innerHTML='<h2 style="margin:0;padding:24px 16px;background:#17153b;color:#fff">Attendance Register</h2>'+[['Dashboard','home'],['Add class','add'],['Classes and students','classes'],['Take attendance','take'],['Past attendance','past'],['Reports','reports'],['Backup and restore','backup']].map(([t,v])=>btn(t,`${v==='take'?'sel.date=today();':''}go('${v}')`)).join('');
+$('nav').innerHTML='<h2 style="margin:0;padding:24px 16px;background:#17153b;color:#fff">Attendance Register<br><small>Version 14</small></h2>'+[['Dashboard','home'],['Add class','add'],['Classes and students','classes'],['Take attendance','take'],['Past attendance','past'],['Reports','reports'],['Backup and restore','backup']].map(([t,v])=>btn(t,`${v==='take'?'sel.date=today();':''}go('${v}')`)).join('');
 function find(q){document.querySelectorAll('.find').forEach(e=>e.style.display=e.querySelector('b').textContent.toLowerCase().includes(q.toLowerCase())?'':'none')}
 const lectures=c=>S.sessions.filter(s=>s.cid===c.id&&s.date<=today());
 function rows(c){const a=lectures(c),n=a.length;return c.students.map(r=>{const ab=a.filter(s=>s.marks[r]!=='P').length;return [r,n,ab,n?((n-ab)/n*100).toFixed(1):'N/A']})}
@@ -102,12 +103,18 @@ function edit(id){if(!leave())return;const s=copy(S.sessions.find(x=>x.id===id))
 function mark(r,v){T.marks[r]=v;T.dirty=true;draw()}
 function markAll(){cls(T.cid).students.forEach(r=>T.marks[r]='P');T.dirty=true;draw()}
 let busy=false;
-async function saveReg(){if(busy||!T)return;busy=true;try{await doSave()}finally{busy=false}}
-async function doSave(){const c=cls(T.cid),ok=await allowed(),left=c.students.filter(r=>!T.marks[r]);if(left.length&&!confirm(left.length+' unmarked students will be marked Absent. Save?'))return;left.forEach(r=>T.marks[r]='A');
+async function saveReg(){if(busy||!T)return;busy=true;try{await doSave()}catch(e){toast('Not saved: '+(e&&e.message||e))}finally{busy=false}}
+// Attendance is saved first. Backup runs afterwards, so it can never block Save.
+async function doSave(){const c=cls(T.cid),perm=H?allowed():Promise.resolve(false),editing=view[0]==='edit';
+c.students.forEach(r=>T.marks[r]||(T.marks[r]='A'));
 const i=S.sessions.findIndex(s=>s.id===T.id),old=S.sessions[i];delete T.dirty;
 if(old){c.students.forEach(r=>{const was=old.marks[r]||'A';if(was!==T.marks[r])T.audit.push({r,from:was,to:T.marks[r],at:new Date().toISOString()})});S.sessions[i]=T}else S.sessions.push(T);
-await save();const done=await writeBackup(ok),editing=view[0]==='edit';T=null;
-alert(done?'Attendance saved and backed up.':'Attendance saved, but NOT backed up. Open Backup and restore.');editing?history.back():go('home')}
+await save();const p=c.students.filter(r=>T.marks[r]==='P').length,msg='Saved: '+p+' present, '+(c.students.length-p)+' absent.';T=null;
+editing?history.back():go('home');toast(msg);
+const limit=new Promise(ok=>setTimeout(()=>ok(false),8000));
+Promise.race([perm.then(writeBackup),limit]).then(done=>toast(msg+(done?' Backed up.':' NOT backed up. Open Backup and restore.')))}
+let tt;function toast(m){const e=$('toast');e.textContent=m;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',6000)}
+onerror=m=>toast('Error: '+m);
 async function restore(f){try{const d=JSON.parse(await f.text()),ok=x=>/^[a-z0-9]+$/.test(x);
 if(!d.classes.every(c=>ok(c.id)&&typeof c.name==='string'&&c.students.every(r=>/^\d{4}$/.test(r)))||!d.sessions.every(s=>ok(s.id)&&d.classes.some(c=>c.id===s.cid)&&/^\d{4}-\d\d-\d\d$/.test(s.date)&&Number.isInteger(s.no)&&s.marks&&Array.isArray(s.audit)))throw 0;
 if(!confirm(`Replace all data with this backup? ${d.classes.length} classes, ${d.sessions.length} lectures.`))return;S=d;sel={};await save();go('home');alert('Data restored.')}catch(e){alert('Invalid backup file. Nothing changed.')}}
